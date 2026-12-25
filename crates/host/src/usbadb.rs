@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rsa::{Pkcs1v15Sign, RsaPrivateKey};
+use rsa::{Pkcs1v15Sign, PrivateKey};
 use sha1::Sha1;
 use windows_sys::core::GUID;
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
@@ -367,7 +367,7 @@ fn read_message(pipes: &UsbPipes, buffer: &mut [u8]) -> io::Result<(Header, usiz
 }
 
 /// Signs the tablet's challenge with the key the tablet trusts.
-pub fn sign_token(key: &RsaPrivateKey, token: &[u8]) -> Result<Vec<u8>, String> {
+pub fn sign_token(key: &PrivateKey, token: &[u8]) -> Result<Vec<u8>, String> {
     // adbd hands us the digest itself, so this signs it as-is, labelled as SHA-1.
     key.sign(Pkcs1v15Sign::new::<Sha1>(), token).map_err(|e| e.to_string())
 }
@@ -990,6 +990,20 @@ mod tests {
         let mut b = Header { command: A_OKAY, arg0: 1, arg1: 2, data_length: 0 }.encode();
         b[20] ^= 1;
         assert_eq!(Header::decode(&b), None);
+    }
+
+    /// What adbd checks: a 256-byte signature over the token itself, labelled as a SHA-1 digest.
+    #[test]
+    fn a_token_is_signed_the_way_adbd_checks_it() {
+        const SHA1_LABEL: [u8; 15] =
+            [0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0, 0x04, 0x14];
+        let key = PrivateKey::new(&mut getrandom::SysRng, 2048).unwrap();
+        let token: [u8; 20] = std::array::from_fn(|i| i as u8);
+        let signature = sign_token(&key, &token).unwrap();
+        assert_eq!(signature.len(), 256);
+        let labelled = [&SHA1_LABEL[..], &token].concat();
+        key.as_public_key().verify(Pkcs1v15Sign::new_unprefixed(), &labelled, &signature).unwrap();
+        assert!(sign_token(&key, &token[..19]).is_err());
     }
 
     #[test]

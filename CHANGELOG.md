@@ -4,6 +4,10 @@ Every version of osu!tab, newest first. Version numbers follow [Semantic Version
 
 ## [Unreleased]
 
+### Security
+
+- The `rsa` library, which signs the tablet's USB debugging check, is now 0.10. This closes a timing weakness in 0.9 ([GHSA-c38w-74pg-36hr](https://github.com/advisories/GHSA-c38w-74pg-36hr)). Your existing key keeps working, so the tablet won't ask again.
+
 ## [1.0.0] - 2026-11-15
 
 The first full release. osu!tab is no longer called a beta, though it has still only been tested on a Galaxy Tab S8 Ultra with osu!lazer.

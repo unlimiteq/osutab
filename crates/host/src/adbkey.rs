@@ -6,15 +6,17 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use getrandom::SysRng;
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, LineEnding};
 use rsa::traits::PublicKeyParts;
-use rsa::{BigUint, RsaPrivateKey};
+use rsa::{BoxedUint, PrivateKey};
 
+/// The only size adbd takes. The rsa crate's own default is 3072.
 const KEY_BITS: usize = 2048;
 const MODULUS_WORDS: u32 = (KEY_BITS / 32) as u32;
 
 pub struct AdbKey {
-    pub private: RsaPrivateKey,
+    pub private: PrivateKey,
     /// What the tablet is offered when it doesn't know this key yet, as adb.exe would send it.
     pub public_line: String,
 }
@@ -28,10 +30,10 @@ pub fn load_or_create(dir: &Path) -> io::Result<AdbKey> {
     let private_path = dir.join("adbkey");
     let public_path = dir.join("adbkey.pub");
     let private = match fs::read_to_string(&private_path) {
-        Ok(pem) => RsaPrivateKey::from_pkcs8_pem(&pem)
+        Ok(pem) => PrivateKey::from_pkcs8_pem(&pem)
             .map_err(|e| io::Error::other(format!("can't read {}: {e}", private_path.display())))?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let key = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, KEY_BITS).map_err(io::Error::other)?;
+            let key = PrivateKey::new(&mut SysRng, KEY_BITS).map_err(io::Error::other)?;
             let pem = key.to_pkcs8_pem(LineEnding::LF).map_err(io::Error::other)?;
             fs::create_dir_all(dir)?;
             fs::write(&private_path, pem.as_bytes())?;
@@ -61,23 +63,24 @@ fn user_and_host() -> String {
 
 /// Android's form of an RSA public key: the modulus with two values precomputed for Montgomery
 /// multiplication, all little-endian.
-pub fn android_public_key(key: &RsaPrivateKey) -> Vec<u8> {
+pub fn android_public_key(key: &PrivateKey) -> Vec<u8> {
     let n = key.n();
-    let n_bytes = n.to_bytes_le();
+    let n_bytes = n.to_le_bytes();
     let n0 = u32::from_le_bytes([n_bytes[0], n_bytes[1], n_bytes[2], n_bytes[3]]);
     // n0's inverse modulo 2^32, by Newton's method: each step doubles the correct bits.
     let mut inverse = n0;
     for _ in 0..5 {
         inverse = inverse.wrapping_mul(2u32.wrapping_sub(n0.wrapping_mul(inverse)));
     }
-    let rr = (BigUint::from(1u8) << (KEY_BITS * 2)) % n;
-    let words = |value: &BigUint| {
-        let mut bytes = value.to_bytes_le();
+    let shift = KEY_BITS as u32 * 2;
+    let rr = BoxedUint::one_with_precision(shift + 1).shl(shift).rem(n);
+    let words = |value: &BoxedUint| {
+        let mut bytes = value.to_le_bytes().into_vec();
         bytes.resize(KEY_BITS / 8, 0);
         bytes
     };
     let exponent = u32::from_le_bytes({
-        let mut bytes = key.e().to_bytes_le();
+        let mut bytes = key.e().to_le_bytes().into_vec();
         bytes.resize(4, 0);
         [bytes[0], bytes[1], bytes[2], bytes[3]]
     });
@@ -90,7 +93,7 @@ pub fn android_public_key(key: &RsaPrivateKey) -> Vec<u8> {
     out
 }
 
-pub fn public_key_line(key: &RsaPrivateKey, name: &str) -> String {
+pub fn public_key_line(key: &PrivateKey, name: &str) -> String {
     format!("{} {name}", base64(&android_public_key(key)))
 }
 
@@ -153,7 +156,7 @@ mod tests {
         else {
             return;
         };
-        let key = RsaPrivateKey::from_pkcs8_pem(&pem).unwrap();
+        let key = PrivateKey::from_pkcs8_pem(&pem).unwrap();
         let ours = base64(&android_public_key(&key));
         assert_eq!(saved.split_whitespace().next().unwrap(), ours);
     }
