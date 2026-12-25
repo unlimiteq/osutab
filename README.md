@@ -20,7 +20,7 @@
   <img src="docs/images/hero.png" width="900" alt="The osu!tab window on the PC, next to the tablet showing the pen area">
 </p>
 
-osu!tab reads the S Pen on the tablet before Android touches it, sends each report over the USB cable, and puts the cursor exactly where the pen is. In my testing that adds about 0.5 ms of latency, under 1 ms for 99% of reports. The pen works about 0.15 s after launch.
+osu!tab reads the S Pen on the tablet before Android touches it, sends each report over the USB cable, and puts the cursor exactly where the pen is. In my testing that adds about 0.5 ms of latency, under 1 ms for 99% of reports. The pen works about 0.15 s after launch. How it was built, and the trade-offs along the way, are in the [case study](https://selihom.dev/work/osutab).
 
 It has only been tested on a **Galaxy Tab S8 Ultra** with the S Pen in the box, playing **osu!lazer** on **Windows 11**. If you have another Samsung tablet, or play osu!stable, please try it and [tell me how it went](#contributing).
 
